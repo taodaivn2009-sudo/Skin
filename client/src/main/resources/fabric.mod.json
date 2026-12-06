@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "btw-skinsrestorer-client",
+  "version": "${version}+BTW-${btw_version}",
+  "name": "BTW SkinsRestorer (Client)",
+  "description": "Client-side opt-in SkinsRestorer renderer with 64x64 to 64x32 conversion, Alex 3px arm repair, and GL4ES-safe OpenGL texture management for Minecraft 1.6.4 BTW CE 3.1.1.",
+  "authors": [
+    "BTW SkinsRestorer Contributors"
+  ],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.btwskins.client.BtwSkinsClientMod"
+    ]
+  },
+  "mixins": [
+    "btw-skinsrestorer-client.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.14.19",
+    "minecraft": "${minecraft_version}",
+    "btw": ">=${btw_version}"
+  }
+}

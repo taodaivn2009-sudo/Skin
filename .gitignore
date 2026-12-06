@@ -1,0 +1,24 @@
+# Node / Vite companion studio
+node_modules/
+dist/
+.playwright-cli/
+*.local
+
+# Gradle / BTW CE build artifacts
+.gradle/
+build/
+*/build/
+build_BTW/
+custom_mappings/
+run/
+*/run/
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.DS_Store
+
+# Keep wrapper jar and tiny-remapper tracked for CI builds
+!gradle/wrapper/gradle-wrapper.jar
+!libs/tiny-remapper-0.8.6+local-fat.jar

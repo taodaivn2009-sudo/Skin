@@ -1,0 +1,131 @@
+import net.fabricmc.loom.api.processor.MinecraftJarProcessor
+import net.fabricmc.loom.api.processor.ProcessorContext
+import net.fabricmc.loom.api.processor.SpecContext
+import java.nio.file.Files
+import java.nio.file.Paths
+import java.nio.file.StandardCopyOption
+
+plugins {
+    id 'fabric-loom'
+}
+
+archivesBaseName = 'btw-skinsrestorer-client'
+version = rootProject.property('mod_version')
+group = rootProject.property('maven_group')
+
+def lwjglVersion = System.getProperty('os.name').toLowerCase().contains('mac') ? '2.9.1' : '2.9.0'
+
+loom {
+    setIntermediaryUrl('https://maven.legacyfabric.net/net/legacyfabric/intermediary/%1$s/intermediary-%1$s-v2.jar')
+    mixin {
+        defaultRefmapName = 'btw-skinsrestorer-client.refmap.json'
+    }
+    addMinecraftJarProcessor(
+            ClientBTWJarReplacer, 'ClientBTWJarReplacer', rootProject.projectDir.toString()
+    )
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${rootProject.property('minecraft_version')}"
+    mappings "btw.community:mappings:${rootProject.property('mappings_version')}"
+    modImplementation "net.fabricmc:fabric-loader:${rootProject.property('loader_version')}"
+
+    implementation project(':common')
+    implementation 'org.apache.logging.log4j:log4j-core:2.19.0'
+    implementation 'org.apache.logging.log4j:log4j-api:2.19.0'
+    implementation "org.lwjgl.lwjgl:lwjgl_util:${lwjglVersion}"
+    implementation "org.lwjgl.lwjgl:lwjgl:${lwjglVersion}"
+    implementation "org.lwjgl.lwjgl:lwjgl-platform:${lwjglVersion}"
+    implementation 'com.google.guava:guava:14.0.1'
+    implementation 'com.google.code.gson:gson:2.2.2'
+}
+
+configurations.all {
+    resolutionStrategy {
+        dependencySubstitution {
+            substitute module('org.lwjgl.lwjgl:lwjgl_util:2.9.1-nightly-20130708-debug3') with {
+                module("org.lwjgl.lwjgl:lwjgl_util:${lwjglVersion}")
+            }
+            substitute module('org.lwjgl.lwjgl:lwjgl:2.9.1-nightly-20130708-debug3') with {
+                module("org.lwjgl.lwjgl:lwjgl:${lwjglVersion}")
+            }
+        }
+        force "org.lwjgl.lwjgl:lwjgl-platform:${lwjglVersion}"
+    }
+}
+
+processResources {
+    def expandedInfo = [
+            'version'          : project.version,
+            'btw_version'      : rootProject.property('btw_version'),
+            'minecraft_version': rootProject.property('minecraft_version')
+    ]
+    inputs.properties expandedInfo
+    filesMatching('fabric.mod.json') {
+        expand expandedInfo
+    }
+}
+
+jar {
+    dependsOn project(':common').tasks.named('classes')
+    from(project(':common').sourceSets.main.output)
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
+
+class ClientBTWJarReplacer implements MinecraftJarProcessor<Spec> {
+    String name
+    String path
+
+    @javax.inject.Inject
+    ClientBTWJarReplacer(String name, String path) {
+        this.name = name
+        this.path = path
+    }
+
+    @Override
+    Spec buildSpec(SpecContext context) {
+        return new Spec(path)
+    }
+
+    @Override
+    void processJar(java.nio.file.Path jar, Spec spec, ProcessorContext context) throws IOException {
+        java.nio.file.Path btwZip = Paths.get(path, 'build_BTW/BTW_dev/BTW_dev.zip')
+        if (!Files.exists(btwZip)) {
+            System.err.println('BTW_dev.zip not found, skipping ClientBTWJarReplacer (run ./install.sh first)')
+            return
+        }
+        Files.copy(btwZip, jar, StandardCopyOption.REPLACE_EXISTING)
+        java.nio.file.Path javadocJar = Paths.get(path, 'build_BTW/BTW_dev/BTW_dev-javadoc.jar')
+        if (Files.exists(javadocJar)) {
+            Files.copy(
+                    javadocJar,
+                    jar.resolveSibling(jar.getFileName().toString().replace('.jar', '-javadoc.jar')),
+                    StandardCopyOption.REPLACE_EXISTING
+            )
+        }
+    }
+
+    @Override
+    String getName() {
+        return name
+    }
+
+    class Spec implements MinecraftJarProcessor.Spec {
+        String path
+
+        Spec(String path) {
+            this.path = path
+        }
+
+        @Override
+        int hashCode() {
+            java.nio.file.Path btwZip = Paths.get(path, 'build_BTW/BTW_dev/BTW_dev.zip')
+            if (!Files.exists(btwZip)) {
+                return name.hashCode()
+            }
+            return Files.getLastModifiedTime(btwZip).hashCode() ^ name.hashCode()
+        }
+    }
+}

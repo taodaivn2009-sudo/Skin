@@ -1,0 +1,103 @@
+name: Build & Release BTW SkinsRestorer (Client & Server JARs)
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: 'gradle'
+
+      - name: Grant execute permissions
+        run: chmod +x ./gradlew ./install.sh
+
+      - name: Prepare BTW CE 3.1.1 development environment
+        run: ./install.sh
+
+      - name: Build common tests, client JAR, and server JAR
+        run: ./gradlew --no-daemon buildAllMods
+
+      - name: Stage & verify production remapped JARs
+        id: verify
+        run: |
+          set -euo pipefail
+          MOD_VERSION="$(grep -E '^mod_version=' gradle.properties | cut -d'=' -f2 | tr -d '\r\n')"
+          BTW_VERSION="$(grep -E '^btw_version=' gradle.properties | cut -d'=' -f2 | tr -d '\r\n')"
+          echo "mod_version=${MOD_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "btw_version=${BTW_VERSION}" >> "$GITHUB_OUTPUT"
+
+          CLIENT_JAR="client/build/libs/btw-skinsrestorer-client-${MOD_VERSION}.jar"
+          SERVER_JAR="server/build/libs/btw-skinsrestorer-server-${MOD_VERSION}.jar"
+
+          mkdir -p release-artifacts
+
+          for JAR in "$CLIENT_JAR" "$SERVER_JAR"; do
+            if [ ! -f "$JAR" ]; then
+              echo "ERROR: Expected production remapped JAR not found: $JAR" >&2
+              ls -la client/build/libs/ server/build/libs/ || true
+              exit 1
+            fi
+          done
+
+          echo "Verifying client JAR contents..."
+          unzip -l "$CLIENT_JAR" | grep -q "fabric.mod.json"
+          unzip -l "$CLIENT_JAR" | grep -q "btw-skinsrestorer-client.refmap.json"
+          unzip -l "$CLIENT_JAR" | grep -q "com/btwskins/common/SkinProtocol.class"
+          unzip -p "$CLIENT_JAR" fabric.mod.json | grep -q '"environment": "client"'
+
+          echo "Verifying server JAR contents..."
+          unzip -l "$SERVER_JAR" | grep -q "fabric.mod.json"
+          unzip -l "$SERVER_JAR" | grep -q "btw-skinsrestorer-server.refmap.json"
+          unzip -l "$SERVER_JAR" | grep -q "com/btwskins/common/SkinProtocol.class"
+          unzip -p "$SERVER_JAR" fabric.mod.json | grep -q '"environment": "server"'
+
+          cp "$CLIENT_JAR" "release-artifacts/btw-skinsrestorer-client-${MOD_VERSION}.jar"
+          cp "$SERVER_JAR" "release-artifacts/btw-skinsrestorer-server-${MOD_VERSION}.jar"
+          ls -lh release-artifacts/
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: btw-skinsrestorer-${{ steps.verify.outputs.mod_version }}
+          path: |
+            release-artifacts/btw-skinsrestorer-client-${{ steps.verify.outputs.mod_version }}.jar
+            release-artifacts/btw-skinsrestorer-server-${{ steps.verify.outputs.mod_version }}.jar
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.verify.outputs.mod_version }}-btw-${{ steps.verify.outputs.btw_version }}
+          name: BTW SkinsRestorer v${{ steps.verify.outputs.mod_version }} (MC 1.6.4 / BTW CE ${{ steps.verify.outputs.btw_version }})
+          draft: false
+          prerelease: false
+          make_latest: true
+          body: |
+            ## BTW SkinsRestorer v${{ steps.verify.outputs.mod_version }}
+            - **Minecraft:** 1.6.4
+            - **Better Than Wolves CE:** ${{ steps.verify.outputs.btw_version }} (Legacy Fabric)
+            - **Protocol Channel:** `BtwSkin` (`Packet250CustomPayload`, opt-in handshake)
+
+            ### File cài đặt
+            - **Server (`mods/`):** `btw-skinsrestorer-server-${{ steps.verify.outputs.mod_version }}.jar`
+            - **Client (`mods/`):** `btw-skinsrestorer-client-${{ steps.verify.outputs.mod_version }}.jar`
+          files: |
+            release-artifacts/btw-skinsrestorer-client-${{ steps.verify.outputs.mod_version }}.jar
+            release-artifacts/btw-skinsrestorer-server-${{ steps.verify.outputs.mod_version }}.jar

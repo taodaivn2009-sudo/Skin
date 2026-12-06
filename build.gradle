@@ -1,0 +1,66 @@
+plugins {
+    id 'fabric-loom' version '1.4-SNAPSHOT' apply false
+}
+
+allprojects {
+    group = rootProject.property('maven_group')
+    version = rootProject.property('mod_version')
+
+    repositories {
+        maven {
+            name = 'legacy-fabric'
+            url = 'https://maven.legacyfabric.net'
+        }
+        maven {
+            name = 'Babric'
+            url = 'https://maven.glass-launcher.net/babric'
+        }
+        maven {
+            name = 'Modrinth'
+            url = 'https://api.modrinth.com/maven'
+        }
+        maven {
+            name = 'BTW-Community'
+            url = 'https://btw-community.github.io/btw-mvn/'
+        }
+        mavenCentral()
+    }
+}
+
+subprojects {
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+        options.release = 17
+    }
+}
+
+// Downloads BTW CE 3.1.1 intermediary jar, javadoc, and community mappings once at the root
+// so install.sh can assemble build_BTW/BTW_dev/BTW_dev.zip shared by both :client and :server.
+tasks.register('copyBtwJar', Copy) {
+    def btwVersion = rootProject.property('btw_version')
+    def mappingsVersion = rootProject.property('mappings_version')
+
+    def depInter = dependencies.create("maven.modrinth:btwce:${btwVersion}:intermediary")
+    def depDoc = dependencies.create("maven.modrinth:btwce:${btwVersion}:javadoc")
+    def depMappings = dependencies.create("btw.community:mappings:${mappingsVersion}")
+    def config = configurations.detachedConfiguration(depInter, depDoc, depMappings)
+    config.transitive = false
+
+    from config
+    into file('build_BTW/tmp/BTW_dev')
+    rename { String fileName ->
+        if (fileName.contains('javadoc')) {
+            return 'BTW-CE-Intermediary-javadoc.jar'
+        }
+        if (fileName.contains('mappings')) {
+            return 'BTW-CE-mappings.jar'
+        }
+        return 'BTW-CE-Intermediary.jar'
+    }
+}
+
+tasks.register('buildAllMods') {
+    group = 'build'
+    description = 'Builds remapped production JARs for both client and server modules.'
+    dependsOn ':common:test', ':client:build', ':server:build'
+}
